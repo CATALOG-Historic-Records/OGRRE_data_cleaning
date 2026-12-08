@@ -1,0 +1,28 @@
+[
+    {
+        "Processor Type": "Extractor",
+        "Processor Name": "WV_Well_Record_Extractor",
+        "Model Name": "WV_Well_Record_Extractor",
+        "F1 Score": 0.923,
+        "Primary Model in Processor": "primary",
+        "Training Documents": 30.0,
+        "Testing Documents": 26.0,
+        "Date Trained": 1793750400000,
+        "Foundation Model": "pretrained-foundation-model-v1.5-2025-05-05",
+        "Processor ID": "9c07c9fcc936b3e4",
+        "Model ID": "746294fafc439b82"
+    },
+    {
+        "Processor Type": "Extractor",
+        "Processor Name": "WV_Plugging_Record_Extractor",
+        "Model Name": "WV_Plugging_Record_Extractor",
+        "F1 Score": 0.931,
+        "Primary Model in Processor": "primary",
+        "Training Documents": 14.0,
+        "Testing Documents": 17.0,
+        "Date Trained": 1794528000000,
+        "Foundation Model": "pretrained-foundation-model-v1.5-2025-05-05",
+        "Processor ID": "aaddf31c2ef01108",
+        "Model ID": "d0c17fe75940f9dd"
+    }
+]
