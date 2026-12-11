@@ -1,0 +1,29 @@
+[
+    {
+        "Processor Type": "Splitter",
+        "Processor Name": "Texas_RRC_Splitter",
+        "Model Name": "V3",
+        "F1 Score": 1.0,
+        "Primary Model in Processor": "primary",
+        "Training Documents": 92.0,
+        "Testing Documents": 23.0,
+        "Date Trained": 1790640000000,
+        "Foundation Model": "pretrained-foundation-model-v1.5-2025-05-05",
+        "Processor ID": "7f4525bc83f735c",
+        "Model ID": "223550599a6c44d9",
+        "Unnamed: 11": null,
+        "processor_labels": [
+            "Blank",
+            "Deliveries_1-B",
+            "Deliveries_1-B_Alt",
+            "Front_Page_1",
+            "Front_Page_1_Alt",
+            "Receipts_from_Leases_2",
+            "Receipts_from_Leases_2_Alt",
+            "Receipts_Other_Sources_1-A",
+            "Receipts_Other_Sources_1-A_Alt",
+            "Stock_on_Hand_3",
+            "Stock_on_Hand_3_Alt"
+        ]
+    }
+]
