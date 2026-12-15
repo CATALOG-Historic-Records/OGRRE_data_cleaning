@@ -12,6 +12,7 @@ from ogrre_data_cleaning.clean import (
     convert_hole_size_to_decimal,
     newts_clean_epa_methods,
     newts_clean_units,
+    clean_non_ascii,
     string_to_float,
     string_to_int,
     texas_rrc_clean_lease_field_or_operator,
@@ -410,4 +411,66 @@ def test_texas_rrc_clean_lease_field_or_operator():
         texas_rrc_clean_lease_field_or_operator("", options=opts_operator)
         == "SAVED OPERATOR"
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("input_value, expected", [
+    ("\u0395\u03a1\u0391 200.7", "EPA 200.7"),         # Greek Ε, Ρ, Α + 200.7
+    ("\u0395PA 200.7", "EPA 200.7"),                   # Greek capital Epsilon
+    ("E\u03a1A 200.7", "EPA 200.7"),                   # Greek capital Rho (Î¡ in CP1252)
+    ("EP\u0391 200.7", "EPA 200.7"),                   # Greek capital Alpha
+    ("\u0395\u03a1\u0391 Method 200.7", "EPA 200.7"),  # Greek ΕΡΑ + Method
+    ("S\u039c 4500-\u0397 \u0392", "SM 4500-H B"),     # Greek Μ, Η, Β in SM method
+    ("SM 4500\u2013H B", "SM 4500-H B"),               # En dash
+    ("SW\u2014846 1311", "SW 1311"),                   # Em dash
+    ("SW\u2013846", "SW-846"),                         # En dash in SW-846
+    ("EPA \uff18\uff12\uff16\uff10B", "EPA 8260B"),    # Fullwidth digits
+    ("EPA\u00a0Method\u00a03535A", "EPA 3535A"),       # Non-breaking spaces
+    ("EPA\u200b 200.7", "EPA 200.7"),                  # Zero-width space
+    ("EPA TO\u201315", "EPA TO-15"),                   # Fallback with en dash
+    ("ASTM D1293\u201312", "ASTM D1293-12"),           # Fallback with en dash
+    ("SM 4500-NH\u2083", "SM 4500-NH3"),               # Subscript 3
+    ("M\u00e9thode \u00ee.\u00a1 test", "Methode i. test"),  # Accented Latin + inverted !
+    ("Method 8260B \u2022 GC/MS", "Method 8260B GC/MS"),     # Bullet stripped
+    ("ASTM D1293 \ue021\ufffd", "ASTM D1293"),         # PUA glyph + replacement char
+    ("\u00a1\u2022\u2014", None),                      # Only non-ASCII punctuation/symbols
+    ("\u200b\u00a0", None),                            # Only invisible/non-ASCII whitespace
+])
+def test_newts_clean_epa_methods_ascii_normalization(input_value, expected):
+    output = newts_clean_epa_methods(input_value)
+    assert output == expected
+    if output is not None:
+        assert output.isascii()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("input_value, expected", [
+    ("\u03bcg/L", "ug/L"),                             # Greek small mu (Î¼ in CP1252)
+    ("\u00b5g/L", "ug/L"),                             # Micro sign (Âµ in CP1252)
+    ("\u03bcmhos/cm", "uS/cm"),                        # Greek mu + mhos
+    ("\u00b5mhos/cm", "uS/cm"),                        # Micro sign + mhos
+    ("\u03bcS/cm", "uS/cm"),                           # Greek mu + S/cm
+    ("mg\u2013L", "mg/L"),                             # En dash
+    ("mg/L\u2019", "mg/L"),                            # Curly apostrophe
+    ("mg CaCO\u2083/L", "mg CaCO3/L"),                 # Fallback with subscript
+    ("\u00b5g/100cm\u00b2", "ug/100cm2"),              # Fallback with micro + superscript
+    ("\u00b0C", "deg C"),                              # Degree sign
+    ("pCi/L \u00b1 0.5", "pCi/L"),                     # Matches pCi/L substring
+    ("unknown\u00a0unit \u2013 \u00e9", "unknown unit - e"),  # Fallback normalized to ASCII
+    ("\u200b\u00a0", None),                            # Invisible whitespace only
+])
+def test_newts_clean_units_ascii_normalization(input_value, expected):
+    output = newts_clean_units(input_value)
+    assert output == expected
+    if output is not None:
+        assert output.isascii()
+
+
+@pytest.mark.unit
+def test_clean_non_ascii_preserves_fractions_and_strips_control_chars():
+    assert clean_non_ascii("\u00bd") == "1/2"
+    assert clean_non_ascii("abc\x00\x07def\t\nghi") == "abcdef ghi"
+    assert clean_non_ascii("\u0395\u03a1\u0391 200.7") == "EPA 200.7"
+    assert clean_non_ascii("# pH @ 22.51\u00b0C") == "# pH @ 22.51 deg C"
+
 
