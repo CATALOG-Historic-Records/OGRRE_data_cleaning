@@ -4,6 +4,39 @@ import dateutil.parser as date_parser
 import pandas as pd
 import unicodedata
 
+# Compact 1-to-1 replacements for characters NFKD drops or maps undesirably:
+# micro/mu, minus sign, smart quotes/primes, fraction slash, and Greek
+# uppercase OCR homoglyphs (e.g. ΕΡΑ -> EPA, Μ/Η/Β -> M/H/B).
+_ASCII_CHAR_MAP = str.maketrans({
+    "\u00b5": "u", "\u03bc": "u",  # micro sign (µ), Greek mu (μ)
+    "\u00b0": " deg ",             # degree sign (°)
+    "\u2212": "-",                 # minus sign (−)
+    "\u2018": "'", "\u2019": "'", "\u2032": "'",
+    "\u201c": '"', "\u201d": '"', "\u2033": '"',
+    "\u2044": "/",                 # fraction slash
+    **dict(zip("\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7", "ABEZHIKMNOPTYX")),
+})
+
+
+def clean_non_ascii(s: str, collapse_whitespace: bool = True) -> str:
+    """
+    Normalize a Unicode string to printable ASCII characters so exported CSVs
+    do not contain non-ASCII bytes that render as mojibake in Excel.
+    """
+    if not isinstance(s, str):
+        return ""
+
+    # Replace all Unicode dash punctuation (Pd) with ASCII hyphen-minus.
+    text = "".join("-" if unicodedata.category(ch) == "Pd" else ch for ch in s)
+    text = text.translate(_ASCII_CHAR_MAP)
+    text = unicodedata.normalize("NFKD", text).replace("\u2044", "/")
+    text = text.encode("ascii", "ignore").decode("ascii")
+    # Remove non-printable ASCII control characters (keep whitespace for normalization).
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+    if collapse_whitespace:
+        text = re.sub(r"\s+", " ", text).strip()
+    return text
+
 def string_to_date(s: str, options={}):
     """
     Converts a string to a date after removing non-date characters.
@@ -377,7 +410,8 @@ def newts_clean_units(s: str, options={}) -> str | None:
     if not isinstance(s, str):
         return None
         
-    s_clean = s.strip().lower().rstrip('.')
+    s_ascii = clean_non_ascii(s)
+    s_clean = s_ascii.lower().rstrip('.')
     if not s_clean:
         return None
     
@@ -395,9 +429,6 @@ def newts_clean_units(s: str, options={}) -> str | None:
         "ug-l": "ug/L",
         "ugl": "ug/L",
         "ug / l": "ug/L",
-        "µg/l": "ug/L",
-        "µg/L": "ug/L",
-        "µg / l": "ug/L",
         
         # mg/kg
         "mg/kg": "mg/kg",
@@ -410,8 +441,6 @@ def newts_clean_units(s: str, options={}) -> str | None:
         "ug-kg": "ug/kg",
         "ugkg": "ug/kg",
         "ug / kg": "ug/kg",
-        "µg/kg": "ug/kg",
-        "µg / kg": "ug/kg",
         
         # ppm
         "ppm": "ppm",
@@ -437,7 +466,6 @@ def newts_clean_units(s: str, options={}) -> str | None:
         
         # uS/cm
         "us/cm": "uS/cm",
-        "µs/cm": "uS/cm",
         "us / cm": "uS/cm",
         "umhos/cm": "uS/cm",
         "umhos": "uS/cm",
@@ -449,9 +477,6 @@ def newts_clean_units(s: str, options={}) -> str | None:
         # pCi/g
         "pci/g": "pCi/g",
         "pci / g": "pCi/g",
-        "pci/G": "pCi/g",
-        "PCI/g": "pCi/g",
-        "PCI/G": "pCi/g",
     }
 
     # mg/l, mg/L, mg/kg, ug/L, ug/l, umhos/cm, mg CaCO3/L, pCi/L, pCi/g,
@@ -486,7 +511,7 @@ def newts_clean_units(s: str, options={}) -> str | None:
     if min_dist <= 2:
         return best_match
 
-    return s
+    return s_ascii
 
 def newts_clean_epa_methods(s: str, options={}) -> str | None:
     """
@@ -501,15 +526,13 @@ def newts_clean_epa_methods(s: str, options={}) -> str | None:
     if not isinstance(s, str):
         return None
         
-    s_clean = s.strip()
+    s_clean = clean_non_ascii(s)
     if not s_clean:
         return None
         
-    s_upper = s_clean.upper()
-    
     # 1. Check for Standard Methods (SM)
     # Match: "SM 4500-H B", "SM2540 G", "SM 5210", "SM 5540", etc.
-    sm_match = re.search(r'\bSM\s*(\d+(?:-\w+)?(?:\s+[A-Z])?)\b', s_clean, re.IGNORECASE)
+    sm_match = re.search(r'\bSM\s*(\d+(?:-\w+)?(?:\s+[A-Z])?)\b', s_clean, re.IGNORECASE | re.ASCII)
     if sm_match:
         code = sm_match.group(1).strip()
         code = re.sub(r'\s+', ' ', code)
@@ -517,23 +540,23 @@ def newts_clean_epa_methods(s: str, options={}) -> str | None:
         
     # 2. Check for SW-846 Methods
     # Match: "SW-846 1311", "SW 8015C", "SW9045D"
-    sw_match = re.search(r'\b(?:SW[-_]?846|SW)\s*(\d+(?:\.\d+)*[A-Z]?)\b', s_clean, re.IGNORECASE)
+    sw_match = re.search(r'\b(?:SW[-_]?846|SW)\s*(\d+(?:\.\d+)*[A-Z]?)\b', s_clean, re.IGNORECASE | re.ASCII)
     if sw_match:
         code = sw_match.group(1).strip()
         return f"SW {code}"
     # Special case for "SW 846" / "SW-846"
-    if re.search(r'\bSW[-_]?846\b', s_clean, re.IGNORECASE):
+    if re.search(r'\bSW[-_]?846\b', s_clean, re.IGNORECASE | re.ASCII):
         return "SW-846"
 
     # 3. Check for EPA Methods
     # Match: "EPA 200.2", "EPA 7.3.4.2", "EPA Method 3535A", etc.
-    epa_match = re.search(r'\bEPA(?:\s+METHOD)?\s*(\d+(?:\.\d+)*[A-Z]?)\b', s_clean, re.IGNORECASE)
+    epa_match = re.search(r'\bEPA(?:\s+METHOD)?\s*(\d+(?:\.\d+)*[A-Z]?)\b', s_clean, re.IGNORECASE | re.ASCII)
     if epa_match:
         code = epa_match.group(1).strip()
         return f"EPA {code}"
         
     # 4. Check for purely numeric codes (assume EPA by default if it's just a method number like 8260, 200.7)
-    numeric_match = re.match(r'^\s*(\d+(?:\.\d+)*[A-Z]?)\s*$', s_clean)
+    numeric_match = re.match(r'^\s*(\d+(?:\.\d+)*[A-Z]?)\s*$', s_clean, re.ASCII)
     if numeric_match:
         code = numeric_match.group(1).strip()
         return f"EPA {code}"
