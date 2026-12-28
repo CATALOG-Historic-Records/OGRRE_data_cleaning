@@ -4,17 +4,112 @@ import dateutil.parser as date_parser
 import pandas as pd
 import unicodedata
 
-# Compact 1-to-1 replacements for characters NFKD drops or maps undesirably:
-# micro/mu, minus sign, smart quotes/primes, fraction slash, and Greek
-# uppercase OCR homoglyphs (e.g. ΕΡΑ -> EPA, Μ/Η/Β -> M/H/B).
-_ASCII_CHAR_MAP = str.maketrans({
-    "\u00b5": "u", "\u03bc": "u",  # micro sign (µ), Greek mu (μ)
-    "\u00b0": " deg ",             # degree sign (°)
-    "\u2212": "-",                 # minus sign (−)
-    "\u2018": "'", "\u2019": "'", "\u2032": "'",
-    "\u201c": '"', "\u201d": '"', "\u2033": '"',
-    "\u2044": "/",                 # fraction slash
-    **dict(zip("\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7", "ABEZHIKMNOPTYX")),
+# Common non-ASCII punctuation, scientific symbols, Latin ligatures, and
+# Greek/Cyrillic OCR homoglyphs mapped to printable ASCII equivalents before
+# NFKD decomposition.
+_UNICODE_TO_ASCII_MAP = str.maketrans({
+    # Dashes / hyphens / minus signs
+    "\u2010": "-",     # hyphen
+    "\u2011": "-",     # non-breaking hyphen
+    "\u2012": "-",     # figure dash
+    "\u2013": "-",     # en dash
+    "\u2014": "-",     # em dash
+    "\u2015": "-",     # horizontal bar
+    "\u2212": "-",     # minus sign
+    "\u00ad": "",      # soft hyphen
+    # Quotes / apostrophes / primes
+    "\u2018": "'",     # left single quotation mark
+    "\u2019": "'",     # right single quotation mark
+    "\u201a": "'",     # single low-9 quotation mark
+    "\u201b": "'",     # single high-reversed-9 quotation mark
+    "\u2032": "'",     # prime
+    "\u00b4": "'",     # acute accent
+    "\u201c": '"',     # left double quotation mark
+    "\u201d": '"',     # right double quotation mark
+    "\u201e": '"',     # double low-9 quotation mark
+    "\u201f": '"',     # double high-reversed-9 quotation mark
+    "\u2033": '"',     # double prime
+    "\u00ab": '"',     # left guillemet
+    "\u00bb": '"',     # right guillemet
+    # Invisible / zero-width formatting characters
+    "\u200b": "",      # zero-width space
+    "\u200c": "",      # zero-width non-joiner
+    "\u200d": "",      # zero-width joiner
+    "\u2060": "",      # word joiner
+    "\ufeff": "",      # BOM / zero-width no-break space
+    # Non-ASCII whitespace
+    "\u00a0": " ",     # non-breaking space
+    "\u2009": " ",     # thin space
+    "\u200a": " ",     # hair space
+    "\u202f": " ",     # narrow no-break space
+    "\u3000": " ",     # ideographic space
+    # Bullets / separators
+    "\u2022": " ",     # bullet
+    "\u00b7": " ",     # middle dot
+    "\u2219": " ",     # bullet operator
+    # Scientific / math symbols common in lab reports
+    "\u00b5": "u",     # micro sign (µ)
+    "\u03bc": "u",     # Greek small letter mu (μ)
+    "\u00b0": " deg ", # degree sign (°)
+    "\u00b1": "+/-",   # plus-minus sign (±)
+    "\u00d7": "x",     # multiplication sign (×)
+    "\u00f7": "/",     # division sign (÷)
+    "\u2044": "/",     # fraction slash (⁄)
+    "\u2215": "/",     # division slash (∕)
+    "\u2264": "<=",    # less-than or equal to (≤)
+    "\u2265": ">=",    # greater-than or equal to (≥)
+    "\u2260": "!=",    # not equal to (≠)
+    "\u2248": "~",     # almost equal to (≈)
+    "\u03a9": "ohm",   # Greek capital letter omega (Ω)
+    "\u2126": "ohm",   # ohm sign (Ω)
+    # Latin letters not decomposed by NFKD
+    "\u00c6": "AE",    # Æ
+    "\u00e6": "ae",    # æ
+    "\u0152": "OE",    # Œ
+    "\u0153": "oe",    # œ
+    "\u00d8": "O",     # Ø
+    "\u00f8": "o",     # ø
+    "\u0141": "L",     # Ł
+    "\u0142": "l",     # ł
+    "\u00df": "ss",    # ß
+    "\u00d0": "D",     # Ð
+    "\u00f0": "d",     # ð
+    "\u0110": "D",     # Đ
+    "\u0111": "d",     # đ
+    # Greek uppercase OCR homoglyphs (e.g. ΕΡΑ -> EPA)
+    "\u0391": "A",     # Α
+    "\u0392": "B",     # Β
+    "\u0395": "E",     # Ε
+    "\u0396": "Z",     # Ζ
+    "\u0397": "H",     # Η
+    "\u0399": "I",     # Ι
+    "\u039a": "K",     # Κ
+    "\u039c": "M",     # Μ
+    "\u039d": "N",     # Ν
+    "\u039f": "O",     # Ο
+    "\u03a1": "P",     # Ρ
+    "\u03a4": "T",     # Τ
+    "\u03a5": "Y",     # Υ
+    "\u03a7": "X",     # Χ
+    # Greek lowercase symbols common in radiochemistry / OCR
+    "\u03b1": "alpha", # α
+    "\u03b2": "beta",  # β
+    "\u03b3": "gamma", # γ
+    "\u03bf": "o",     # ο
+    # Cyrillic OCR homoglyphs (e.g. СЕН -> CEH, ЕРА -> EPA)
+    "\u0410": "A", "\u0430": "a",  # А / а
+    "\u0412": "B",                 # В
+    "\u0421": "C", "\u0441": "c",  # С / с
+    "\u0415": "E", "\u0435": "e",  # Е / е
+    "\u041d": "H",                 # Н
+    "\u0406": "I", "\u0456": "i",  # І / і
+    "\u041a": "K", "\u043a": "k",  # К / к
+    "\u041c": "M",                 # М
+    "\u041e": "O", "\u043e": "o",  # О / о
+    "\u0420": "P", "\u0440": "p",  # Р / р
+    "\u0422": "T",                 # Т
+    "\u0425": "X", "\u0445": "x",  # Х / х
+    "\u0423": "Y", "\u0443": "y",  # У / у
 })
 
 
@@ -26,10 +121,10 @@ def clean_non_ascii(s: str, collapse_whitespace: bool = True) -> str:
     if not isinstance(s, str):
         return ""
 
-    # Replace all Unicode dash punctuation (Pd) with ASCII hyphen-minus.
-    text = "".join("-" if unicodedata.category(ch) == "Pd" else ch for ch in s)
-    text = text.translate(_ASCII_CHAR_MAP)
-    text = unicodedata.normalize("NFKD", text).replace("\u2044", "/")
+    text = s.translate(_UNICODE_TO_ASCII_MAP)
+    text = unicodedata.normalize("NFKD", text)
+    # NFKD converts vulgar fractions (e.g. '½') using U+2044 FRACTION SLASH.
+    text = text.replace("\u2044", "/")
     text = text.encode("ascii", "ignore").decode("ascii")
     # Remove non-printable ASCII control characters (keep whitespace for normalization).
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)

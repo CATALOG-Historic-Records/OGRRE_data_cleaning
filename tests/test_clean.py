@@ -472,5 +472,8 @@ def test_clean_non_ascii_preserves_fractions_and_strips_control_chars():
     assert clean_non_ascii("abc\x00\x07def\t\nghi") == "abcdef ghi"
     assert clean_non_ascii("\u0395\u03a1\u0391 200.7") == "EPA 200.7"
     assert clean_non_ascii("# pH @ 22.51\u00b0C") == "# pH @ 22.51 deg C"
+    assert clean_non_ascii("\u0421\u0415\u041d") == "CEH"
+    assert clean_non_ascii("\u0415\u0420\u0410 200.7") == "EPA 200.7"
+    assert clean_non_ascii("\u00c6\u00f8\u00df") == "AEoss"
 
 
